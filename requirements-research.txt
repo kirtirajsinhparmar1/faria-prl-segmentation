@@ -1,0 +1,8 @@
+# Install only into the project .venv after reviewing docs/upstream.md.
+# The sources are pinned to the revisions audited for this implementation.
+git+https://github.com/Sllambias/gardening_tools.git@4b669887416f831e6668bfb1ba9cdfa11acee648
+git+https://github.com/Sllambias/asparagus_preprocessing.git@6f069be8aa52d8c9b773e74b391413e17e5c0fa1
+git+https://github.com/Sllambias/asparagus.git@a074e1fb656ca7c4786b23122ccffb8dab4f6662
+torchvision==0.21.0
+lightning==2.4.0
+

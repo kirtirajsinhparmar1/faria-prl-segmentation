@@ -1,0 +1,3 @@
+initialization = "pretrained"
+checkpoint_name = "lejepa_fomo300k_encoder.ckpt"
+

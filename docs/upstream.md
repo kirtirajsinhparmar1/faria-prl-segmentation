@@ -1,0 +1,53 @@
+# Pinned upstream audit
+
+This note records the source-level behavior used by the implementation. The listed Git revisions are pinned in `requirements-research.txt` where those repositories are installable packages. No upstream training, cluster, container, or model-download script was run, and no gated model file was fetched.
+
+## FariaTeam repository
+
+Repository: [`cliu238/fomo26-fariateam` at `2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd`](https://github.com/cliu238/fomo26-fariateam/tree/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd).
+
+| Source | Verified behavior | Implementation use |
+|---|---|---|
+| [`finetuning/README.md`](https://github.com/cliu238/fomo26-fariateam/blob/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd/finetuning/README.md#L14), [`finetuning/run_finetune.sh`](https://github.com/cliu238/fomo26-fariateam/blob/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd/finetuning/run_finetune.sh#L73) | The guide prose mentions SGD/Nesterov. The pinned launcher passes the segmentation config and executable overrides; those resolve to AdamW, LR `1e-4`, 30 epochs, and batch size 8. | Follow the pinned executable path: AdamW, not the inconsistent prose. Record the discrepancy here rather than silently choosing the prose. |
+| [`SEG009i_FOMO26_Meningioma_ISO.py`](https://github.com/cliu238/fomo26-fariateam/blob/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd/finetuning/data/SEG009i_FOMO26_Meningioma_ISO.py#L45) | Defines a 3D segmentation task that composes Asparagus data preparation and model configuration. | Reuse the pinned library transform and model APIs, with a PRL-specific manifest, two-channel region head, labels, and local split-safe trainer. |
+| [`inference/predict_base.py`](https://github.com/cliu238/fomo26-fariateam/blob/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd/inference/predict_base.py#L306) | Loads and canonicalizes image geometry, applies sliding windows, then restores predictions to the original image. | Keep the native QSM image as reference and inverse-map logits before thresholding. This implementation averages window logits by their voxel counts and reloads the written NIfTI to check geometry. |
+| [`pretraining/README.md`](https://github.com/cliu238/fomo26-fariateam/blob/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd/pretraining/README.md#L31), [`inference/Apptainer.def`](https://github.com/cliu238/fomo26-fariateam/blob/2c1dc7d6f376c7d5010af4e93618dcbeb1b67dfd/inference/Apptainer.def#L68) | Documents dependencies and a container environment; it is not a Mac environment lock. | Keep Mac CPU setup separate. Record actual installed versions in each research run. Do not run the container recipe on this Mac. |
+
+## Asparagus segmentation stack
+
+Repository: [`Sllambias/asparagus` at `a074e1fb656ca7c4786b23122ccffb8dab4f6662`](https://github.com/Sllambias/asparagus/tree/a074e1fb656ca7c4786b23122ccffb8dab4f6662).
+
+| Source | Verified behavior | Implementation use |
+|---|---|---|
+| [`resenc_unet.py`, `resenc_unet_b`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/asparagus/modules/networks/resenc_unet.py#L143) | The B factory builds the residual encoder U-Net. The source architecture uses feature widths `[32,64,128,256,320,320]`, block counts `[1,3,4,6,6,6]`, skip connections and optional deep supervision. | `model.py` calls this factory with 3 input channels, 2 output logits, skip connections on, deep supervision off. It raises a clear dependency error instead of substituting a similar local network. |
+| [`default_finetune_seg.yaml`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/configs/default_finetune_seg.yaml#L26), [`resenc_unet.yaml`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/configs/model/core/resenc_unet.yaml#L23) | Segmentation config and model optimizer settings supply the executable defaults. The model config sets AdamW betas `(0.9, 0.98)`, weight decay `3e-5`; Faria's launcher overrides LR to `1e-4`. Upstream enables fused AdamW. | Use the same values, with `fused=False` on the Mac CPU. Config validation rejects a contradictory optimizer. |
+| [`base_module.py`, `load_pretrained_encoder`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/asparagus/modules/lightning_modules/base_module.py#L159) | The upstream loader adapts the input stem for the downstream channel count. | Repeat and divide a one-channel stem by 3 only at the audited stem key. Require complete encoder key/shape coverage; reject unknown keys, missing tensors, non-finite values and shape mismatches. Load with `weights_only=True`. |
+| [`lr_scheduling.py`, `sawtooth_warmup_cosine_decay_schedule`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/asparagus/functional/lr_scheduling.py#L33) | Implements the decoder and encoder warm-up followed by cosine decay; schedule advances per optimizer update. | Invoke the pinned schedule with decoder warm-up 2 epochs, encoder warm-up 4, 250 updates per epoch, and period ratio 1.0. |
+| [`transforms/presets/train.py`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/asparagus/modules/transforms/presets/train.py#L23) | The source train presets separate CPU segmentation preparation and GPU-side intensity transforms; CPU transforms consume one `C×XYZ` sample while GPU transforms consume `B×C×XYZ`. | Use `CPU_seg_train_transforms(normalize=False)` and `GPU_all_train_transforms(ndim=3, deep_supervision=False)` so preprocessing's full-volume normalization is not repeated. The local trainer inserts the batch axis between those source presets. `num_workers=0` keeps local loading bounded. |
+| [`segmentation_module.py`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/asparagus/modules/lightning_modules/segmentation_module.py#L86), [`finetune_seg.py`](https://github.com/Sllambias/asparagus/blob/a074e1fb656ca7c4786b23122ccffb8dab4f6662/asparagus/pipeline/run/finetune_seg.py#L106) | Stock loss/evaluation and Lightning fit flow include framework-level test entry behavior. | Use the model's network/transforms/scheduler, but implement a small local loop and BCE plus soft Dice for overlapping PRL targets. There is no test loader in `train_fold`; test evaluation is a separate command with a mandatory authorization and lock. |
+
+The B model has about 102 million total parameters in this source configuration. The code provides `model-self-check` for a bounded, untrained CPU forward pass; it does not run the 160-cubed training patch as an architecture check.
+
+## Preprocessing and normalization libraries
+
+- [`asparagus_preprocessing` at `6f069be8aa52d8c9b773e74b391413e17e5c0fa1`](https://github.com/Sllambias/asparagus_preprocessing/tree/6f069be8aa52d8c9b773e74b391413e17e5c0fa1): [`preprocessing_presets.py`](https://github.com/Sllambias/asparagus_preprocessing/blob/6f069be8aa52d8c9b773e74b391413e17e5c0fa1/asparagus_preprocessing/configs/preprocessing_presets.py#L14), [`process_case.py`](https://github.com/Sllambias/asparagus_preprocessing/blob/6f069be8aa52d8c9b773e74b391413e17e5c0fa1/asparagus_preprocessing/utils/process_case.py#L255), and [`resample.py`](https://github.com/Sllambias/asparagus_preprocessing/blob/6f069be8aa52d8c9b773e74b391413e17e5c0fa1/asparagus_preprocessing/utils/resample.py#L9) establish the image/label processing and interpolation conventions. The local path makes physical coverage, interpolation order, label source, and native-grid inversion explicit in `geometry.py`.
+- [`gardening_tools` at `4b669887416f831e6668bfb1ba9cdfa11acee648`](https://github.com/Sllambias/gardening_tools/tree/4b669887416f831e6668bfb1ba9cdfa11acee648): [`normalize.py`](https://github.com/Sllambias/gardening_tools/blob/4b669887416f831e6668bfb1ba9cdfa11acee648/gardening_tools/modules/transforms/normalize.py#L18) and [`normalization.py`](https://github.com/Sllambias/gardening_tools/blob/4b669887416f831e6668bfb1ba9cdfa11acee648/gardening_tools/functional/normalization.py#L4) define independent per-channel z-score. [`BaseNet.py`](https://github.com/Sllambias/gardening_tools/blob/4b669887416f831e6668bfb1ba9cdfa11acee648/gardening_tools/modules/networks/BaseNet.py#L92) accumulates overlapping window outputs. The local predictor count-averages logits to avoid overlap-dependent scale before inverse mapping and thresholding.
+
+The two preprocessing libraries correspond to the specified source snapshots. This does not establish that those exact versions were used to produce historical BNAC arrays.
+
+## Intentional modifications
+
+| Modification | Reason |
+|---|---|
+| Two overlapping sigmoid/BCE regions: whole PRL (`1|2`) and core (`2`). | Preserves the study's nested target definitions without treating them as three-way mutually exclusive logits. |
+| Explicit NIfTI validation, RAS geometry and voxel-edge field-of-view alignment. | Axial labels alone do not prove alignment; shape equality alone is insufficient. Resampling preserves physical coverage and keeps the original QSM grid as the output reference. |
+| A local single-fold trainer rather than upstream framework `fit`/test entry point. | Prevents an implicit held-out test pass and makes checkpoint resume state explicit. It still calls the pinned network, training transforms and LR schedule. |
+| Strict encoder checkpoint coverage and safe loading. | Avoids upstream-style permissive partial loading and arbitrary pickle deserialization. |
+| `fused=False`, CPU float32, zero data workers, and small bounded self-check. | Fits the Mac reference environment and avoids large memory/thread bursts. These choices do not claim Linux GPU bitwise parity. |
+| Average sliding-window logits by voxel count. | The local output should not depend on how many windows overlap a voxel. Probabilities are formed only after mapping logits back to the native reference. |
+| Tiny network in the synthetic demo. | Gives an end-to-end no-weight test on a laptop; it cannot be mistaken for the research architecture. |
+| Skip automatic held-out evaluation in ordinary training. | Final evaluation requires prospective method/config/checkpoint hashes and explicit authorization. |
+
+## Weights and licenses
+
+The [FariaTeam encoder model card](https://huggingface.co/cliu56/fomo26-fariateam-encoders) describes gated encoder files and access terms. This project only implements offline checkpoint loading; no weights were downloaded, no access terms were accepted, and no claim of actual pretrained initialization is made. Before any later use, the lab must supply an authorized local checkpoint and confirm its terms, hash, expected key layout, and intended use.
